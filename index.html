@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Vue 象棋 - 宗师对弈版 (战术引擎增强)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="bg-gray-900 h-screen w-screen overflow-hidden font-sans text-gray-100">
+
+  <div id="app" class="h-full w-full relative flex flex-col">
+
+    <!-- VS 开场动画遮罩 -->
+    <div v-if="showVsAnim"
+      class="fixed inset-0 z-[200] bg-gray-900/85 backdrop-blur-sm flex justify-center items-center overflow-hidden pointer-events-none">
+      <div class="flex flex-col md:flex-row items-center justify-center w-full gap-8 md:gap-20 p-4">
+        <div class="flex flex-col items-center animate-slide-left">
+          <div class="relative">
+            <img :src="getAvatar('r')"
+              class="w-24 h-24 md:w-32 md:h-32 rounded-full border-4 border-red-500 shadow-[0_0_30px_rgba(239,68,68,0.6)] bg-gray-800 object-cover">
+            <div
+              class="absolute -bottom-2 -right-2 bg-red-600 text-white text-xs font-bold px-2 py-1 rounded-full border border-white">
+              红方</div>
+          </div>
+          <h2
+            class="mt-4 text-2xl md:text-4xl font-black text-red-500 italic uppercase tracking-wider text-shadow text-center">
+            {{ redName || '红方 AI' }}</h2>
+          <div class="text-red-200 font-mono mt-1 text-sm md:text-base">{{ getPlayerDesc('r') }}</div>
+        </div>
+        <div class="animate-vs z-10">
+          <span
+            class="text-[6rem] md:text-[10rem] font-black italic text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 to-yellow-600 drop-shadow-[0_5px_5px_rgba(0,0,0,0.8)]"
+            style="font-family: impact, sans-serif; line-height: 1;">VS</span>
+        </div>
+        <div class="flex flex-col items-center animate-slide-right">
+          <div class="relative">
+            <img :src="getAvatar('b')"
+              class="w-24 h-24 md:w-32 md:h-32 rounded-full border-4 border-blue-500 shadow-[0_0_30px_rgba(59,130,246,0.6)] bg-gray-800 object-cover">
+            <div
+              class="absolute -bottom-2 -right-2 bg-blue-600 text-white text-xs font-bold px-2 py-1 rounded-full border border-white">
+              黑方</div>
+          </div>
+          <h2
+            class="mt-4 text-2xl md:text-4xl font-black text-blue-500 italic uppercase tracking-wider text-shadow text-center">
+            {{ blackName || '黑方 AI' }}</h2>
+          <div class="text-blue-200 font-mono mt-1 text-sm md:text-base">{{ getPlayerDesc('b') }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 顶部 HUD -->
+    <div class="absolute top-0 left-0 right-0 z-40 p-2 pointer-events-none flex justify-between items-start h-32">
+      <div class="flex flex-col items-start pointer-events-auto relative group transition-opacity duration-300"
+        :class="{'opacity-0': showVsAnim}">
+        <div
+          class="flex items-center gap-2 bg-black/60 backdrop-blur px-3 py-2 rounded-r-full rounded-bl-xl border-l-4 border-black shadow-lg">
+          <div class="relative">
+            <img :src="getAvatar('b')" class="w-12 h-12 rounded-full bg-gray-700 border-2 border-gray-500 object-cover">
+            <div v-if="turn === 'b' && isAiThinking" class="absolute inset-0 flex justify-center items-center">
+              <div class="thinking-ring text-blue-400"></div>
+            </div>
+          </div>
+          <div>
+            <div class="font-bold text-sm text-gray-200">{{ blackName || '黑方 AI' }}</div>
+            <div class="text-[10px] text-gray-400 flex items-center gap-1">
+              <span>{{ getPlayerDesc('b') }}</span>
+              <span v-if="turn === 'b' && isGameActive" class="text-green-400 animate-pulse">● 思考中</span>
+            </div>
+          </div>
+        </div>
+        <transition name="pop">
+          <div v-if="blackMessage"
+            class="mt-2 ml-2 bg-white text-black px-4 py-3 rounded-2xl rounded-tl-none shadow-xl border-2 border-gray-400 max-w-[280px] text-lg font-bold leading-snug relative z-50">
+            {{ blackMessage }}
+            <div v-if="blackThought"
+              class="mt-2 pt-2 border-t border-gray-200 text-sm text-gray-500 font-normal italic">💭 {{ blackThought }}
+            </div>
+          </div>
+        </transition>
+      </div>
+
+      <div class="flex flex-col items-end pointer-events-auto relative group transition-opacity duration-300"
+        :class="{'opacity-0': showVsAnim}">
+        <div
+          class="flex flex-row-reverse items-center gap-2 bg-red-900/60 backdrop-blur px-3 py-2 rounded-l-full rounded-br-xl border-r-4 border-red-600 shadow-lg">
+          <div class="relative">
+            <img :src="getAvatar('r')" class="w-12 h-12 rounded-full bg-gray-700 border-2 border-red-400 object-cover">
+            <div v-if="turn === 'r' && isAiThinking" class="absolute inset-0 flex justify-center items-center">
+              <div class="thinking-ring text-red-400"></div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="font-bold text-sm text-red-100">{{ redName || '红方 AI' }}</div>
+            <div class="text-[10px] text-red-300 flex items-center justify-end gap-1">
+              <span v-if="turn === 'r' && isGameActive" class="text-yellow-400 animate-pulse">● 思考中</span>
+              <span>{{ getPlayerDesc('r') }}</span>
+            </div>
+          </div>
+        </div>
+        <transition name="pop">
+          <div v-if="redMessage"
+            class="mt-2 mr-2 bg-red-50 text-red-900 px-4 py-3 rounded-2xl rounded-tr-none shadow-xl border-2 border-red-200 max-w-[280px] text-lg font-bold leading-snug relative z-50 text-right">
+            {{ redMessage }}
+            <div v-if="redThought" class="mt-2 pt-2 border-t border-red-200 text-sm text-red-800/70 font-normal italic">
+              {{ redThought }} 💭</div>
+          </div>
+        </transition>
+      </div>
+    </div>
+
+    <!-- 棋盘 -->
+    <div class="flex-1 flex justify-center items-center bg-gray-800 p-2 overflow-hidden relative z-0"
+      @click="closeDrawer">
+      <div
+        class="relative aspect-[9/10] h-full max-h-[95vh] w-auto max-w-full wood-bg rounded shadow-2xl border-4 border-yellow-900 select-none">
+        <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 90 100">
+          <rect x="4" y="4" width="82" height="92" fill="none" stroke="#5c3a12" stroke-width="0.5" />
+          <line v-for="i in 10" :x1="5" :y1="5 + (i-1)*10" :x2="85" :y2="5 + (i-1)*10" stroke="#5c3a12"
+            stroke-width="0.3" />
+          <line v-for="i in 9" :x1="5 + (i-1)*10" :y1="5" :x2="5 + (i-1)*10" :y2="45" stroke="#5c3a12"
+            stroke-width="0.3" />
+          <line v-for="i in 9" :x1="5 + (i-1)*10" :y1="55" :x2="5 + (i-1)*10" :y2="95" stroke="#5c3a12"
+            stroke-width="0.3" />
+          <line x1="5" y1="45" x2="5" y2="55" stroke="#5c3a12" stroke-width="0.3" />
+          <line x1="85" y1="45" x2="85" y2="55" stroke="#5c3a12" stroke-width="0.3" />
+          <line x1="35" y1="5" x2="55" y2="25" stroke="#5c3a12" stroke-width="0.3" />
+          <line x1="55" y1="5" x2="35" y2="25" stroke="#5c3a12" stroke-width="0.3" />
+          <line x1="35" y1="75" x2="55" y2="95" stroke="#5c3a12" stroke-width="0.3" />
+          <line x1="55" y1="75" x2="35" y2="95" stroke="#5c3a12" stroke-width="0.3" />
+          <g v-for="pos in starPositions" :key="pos">
+            <path :d="getStarPath(pos.x, pos.y)" fill="none" stroke="#5c3a12" stroke-width="0.3" />
+          </g>
+          <text x="20" y="52" font-size="5" fill="#5c3a12" font-family="serif" font-weight="bold">楚 河</text>
+          <text x="60" y="52" font-size="5" fill="#5c3a12" font-family="serif" font-weight="bold">汉 界</text>
+        </svg>
+        <div class="absolute inset-0 z-10">
+          <div class="w-full h-full grid grid-cols-9 grid-rows-10">
+            <div v-for="y in 10" :key="y" class="contents">
+              <div v-for="x in 9" :key="x" @click="handleBoardClick(x-1, y-1)" class="w-full h-full cursor-pointer">
+              </div>
+            </div>
+          </div>
+          <div v-if="lastMove">
+            <div class="absolute w-[11.11%] h-[10%] pointer-events-none flex justify-center items-center"
+              :style="{ left: (lastMove.from.x * 11.11) + '%', top: (lastMove.from.y * 10) + '%' }">
+              <div class="source-focus"></div>
+            </div>
+            <div class="absolute w-[11.11%] h-[10%] pointer-events-none flex justify-center items-center"
+              :style="{ left: (lastMove.to.x * 11.11) + '%', top: (lastMove.to.y * 10) + '%' }">
+              <div class="dest-halo"></div>
+            </div>
+          </div>
+          <div v-for="piece in pieces" :key="piece.id"
+            class="absolute w-[11.11%] h-[10%] flex justify-center items-center transition-all duration-300 pointer-events-none"
+            :style="{ left: (piece.x * 11.11) + '%', top: (piece.y * 10) + '%' }">
+            <div :class="['w-[85%] aspect-square rounded-full flex justify-center items-center text-xl md:text-3xl font-bold border-2 piece-shadow relative pointer-events-auto cursor-pointer',
+              piece.color === 'r' ? 'bg-[#f3e5ab] text-red-700 border-red-800' : 'bg-[#f3e5ab] text-black border-black',
+              selectedPiece && selectedPiece.id === piece.id ? 'selected-glow' : '']"
+              @click.stop="handlePieceClick(piece)">
+              <span class="relative z-10 font-serif select-none">{{ piece.char }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 菜单按钮 -->
+    <button @click.stop="isDrawerOpen = !isDrawerOpen"
+      class="absolute right-4 bottom-8 z-50 bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-full shadow-xl transition-transform hover:scale-110 active:scale-95">
+      <span v-if="!isDrawerOpen">🛠️ 菜单</span><span v-else>✖ 关闭</span>
+    </button>
+
+    <!-- 侧边栏 -->
+    <transition name="drawer">
+      <div v-if="isDrawerOpen"
+        class="absolute top-0 right-0 h-full w-80 bg-white shadow-2xl z-40 flex flex-col border-l border-gray-200"
+        @click.stop>
+        <div class="p-4 bg-gray-100 border-b flex justify-between items-center">
+          <h2 class="font-bold text-gray-800">控制面板</h2>
+          <button @click="showSettings = true" class="text-blue-600 text-xs underline">设置 & AI</button>
+        </div>
+        <div class="flex-1 overflow-hidden flex flex-col">
+          <div class="p-2 text-xs text-gray-500 bg-gray-50 border-b">棋谱 ({{ moveHistory.length }}步)</div>
+          <div class="flex-1 overflow-y-auto p-2" ref="historyBox">
+            <table class="w-full text-sm text-center">
+              <thead class="text-gray-400 sticky top-0 bg-white">
+                <tr>
+                  <th>#</th>
+                  <th class="text-red-600">红</th>
+                  <th>黑</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(pair, idx) in historyPairs" :key="idx"
+                  :class="{'bg-blue-100': currentStepIndex > idx*2 && currentStepIndex <= (idx+1)*2}">
+                  <td class="text-gray-300 text-xs">{{ idx + 1 }}</td>
+                  <td class="py-1 text-red-700 font-mono">{{ pair.red }}</td>
+                  <td class="py-1 text-black font-mono">{{ pair.black }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="p-4 bg-gray-50 space-y-3 border-t">
+          <div v-if="!isReplayMode" class="space-y-3">
+            <div v-if="!isGameActive && moveHistory.length === 0" class="text-center">
+              <button @click="startGame"
+                class="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-bold shadow text-lg">▶
+                开始对局</button>
+            </div>
+            <div v-else class="grid grid-cols-2 gap-2">
+              <button @click="pauseGame" class="col-span-2 bg-orange-100 text-orange-800 py-2 rounded font-bold"
+                v-if="isGameActive">⏸ 暂停/保存残局</button>
+              <button @click="resumeGameAction" class="col-span-2 bg-green-100 text-green-800 py-2 rounded font-bold"
+                v-if="!isGameActive && !gameOver">▶ 继续对局</button>
+              <button @click="undo" :disabled="isAiThinking"
+                class="bg-white border py-2 rounded hover:bg-gray-100 text-gray-700">悔棋</button>
+              <button @click="resetGame" class="bg-red-100 text-red-700 py-2 rounded hover:bg-red-200">重置</button>
+            </div>
+            <button @click="showSaves = true" class="w-full bg-blue-500 text-white py-2 rounded font-bold shadow">📂 历史
+              & 残局</button>
+          </div>
+          <div v-else class="space-y-2">
+            <div class="flex justify-between text-xs text-gray-500"><span>速度</span><span>{{replaySpeed}}ms</span></div>
+            <input type="range" class="w-full h-1 bg-gray-300 rounded-lg appearance-none cursor-pointer" min="200"
+              max="2000" step="200" v-model.number="replaySpeed">
+            <div class="grid grid-cols-4 gap-1">
+              <button @click="replayFirst" class="bg-gray-200 p-2 rounded">⏮</button><button @click="replayPrev"
+                class="bg-gray-200 p-2 rounded">◀</button>
+              <button @click="toggleAutoPlay"
+                :class="['p-2 rounded text-white font-bold', isAutoPlaying ? 'bg-red-500' : 'bg-blue-500']">{{
+                isAutoPlaying ? '⏸' : '▶' }}</button>
+              <button @click="replayNext" class="bg-gray-200 p-2 rounded">▶</button>
+            </div>
+            <button @click="exitReplay"
+              class="w-full border border-red-500 text-red-500 py-2 rounded hover:bg-red-50">退出复盘</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 存档弹窗 -->
+    <div v-if="showSaves" class="fixed inset-0 z-[100] bg-black/60 flex justify-center items-center p-4">
+      <div class="bg-white rounded-xl w-full max-w-lg h-[80vh] flex flex-col relative">
+        <button @click="showSaves=false"
+          class="absolute top-2 right-2 p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 z-10">
+          <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+        <div class="flex border-b pr-12">
+          <button @click="saveTab='finished'"
+            :class="['flex-1 py-3 font-bold', saveTab==='finished'?'border-b-2 border-blue-600 text-blue-600':'text-gray-500']">已完成</button>
+          <button @click="saveTab='adjourned'"
+            :class="['flex-1 py-3 font-bold', saveTab==='adjourned'?'border-b-2 border-blue-600 text-blue-600':'text-gray-500']">未完成</button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-4 space-y-2 bg-gray-50">
+          <div v-if="currentList.length===0" class="text-center text-gray-400 py-10">暂无记录</div>
+          <div v-for="game in currentList" :key="game.id"
+            class="bg-white p-3 rounded shadow border border-gray-100 hover:border-blue-300 flex justify-between items-center cursor-pointer"
+            @click="loadGame(game)">
+            <div>
+              <div class="font-bold text-sm">{{ game.date }}</div>
+              <div class="text-xs text-gray-500 mt-1">{{ getGameStatus(game) }}</div>
+            </div>
+            <button class="text-blue-600 text-sm font-bold px-3 py-1 bg-blue-50 rounded">{{
+              saveTab==='finished'?'复盘':'续盘' }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置弹窗 -->
+    <div v-if="showSettings" class="fixed inset-0 z-[100] bg-black/80 flex justify-center items-center p-4">
+      <div class="bg-white rounded-xl max-w-md w-full p-6 text-gray-800 shadow-2xl">
+        <h3 class="text-xl font-bold mb-4">⚙️ 设置</h3>
+        <div class="mb-4"><label class="block text-xs font-bold text-gray-500 mb-1">API Key</label><input
+            type="password" v-model="apiKey" class="w-full border rounded p-2 text-sm font-mono bg-gray-50"></div>
+        <div class="grid grid-cols-2 gap-4 mb-6">
+          <div class="space-y-2">
+            <div class="font-bold text-red-600 border-b border-red-200 pb-1">红方</div><select v-model="redPlayerType"
+              class="w-full border rounded p-1 text-sm">
+              <option value="human">人类</option>
+              <option value="ai">AI</option>
+            </select><input v-model="redName" placeholder="名字" class="w-full border rounded p-1 text-sm"><input
+              v-model="redAvatar" placeholder="头像URL" class="w-full border rounded p-1 text-xs"><select
+              v-if="redPlayerType==='ai'" v-model="redModel" class="w-full border rounded p-1 text-xs bg-red-50">
+              <option v-for="m in models" :value="m.id">{{m.name}}</option>
+            </select>
+          </div>
+          <div class="space-y-2">
+            <div class="font-bold text-black border-b border-gray-200 pb-1">黑方</div><select v-model="blackPlayerType"
+              class="w-full border rounded p-1 text-sm">
+              <option value="human">人类</option>
+              <option value="ai">AI</option>
+            </select><input v-model="blackName" placeholder="名字" class="w-full border rounded p-1 text-sm"><input
+              v-model="blackAvatar" placeholder="头像URL" class="w-full border rounded p-1 text-xs"><select
+              v-if="blackPlayerType==='ai'" v-model="blackModel" class="w-full border rounded p-1 text-xs bg-gray-100">
+              <option v-for="m in models" :value="m.id">{{m.name}}</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex justify-end gap-3"><button @click="showSettings=false"
+            class="px-4 py-2 text-gray-500 hover:bg-gray-100 rounded">取消</button><button @click="saveSettings"
+            class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 shadow">保存</button></div>
+      </div>
+    </div>
+
+    <!-- 胜利提示 -->
+    <div v-if="showWinModal"
+      class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-[80] pointer-events-none">
+      <div
+        class="bg-white/90 backdrop-blur p-6 rounded-2xl shadow-2xl text-center border-4 border-yellow-400 pointer-events-auto animate-bounce-in">
+        <div class="text-5xl mb-2">🏆</div>
+        <h2 class="text-2xl font-black text-gray-800 mb-1">{{ winner }} 获胜!</h2>
+        <div class="flex gap-2 mt-4"><button @click="resetGame"
+            class="bg-blue-500 text-white px-4 py-2 rounded shadow">再来一局</button><button
+            @click="showWinModal=false; showSaves=true; saveTab='finished'"
+            class="bg-gray-200 text-gray-700 px-4 py-2 rounded">复盘</button></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+
+</html>
